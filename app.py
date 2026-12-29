@@ -5,7 +5,7 @@ import time
 from collections import defaultdict, deque
 from flask import Flask, jsonify, request
 from flask_cors import CORS
-from google import genai
+import requests
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
@@ -15,8 +15,8 @@ allowed_origin = os.getenv("ALLOWED_ORIGIN", "https://25ec219-crypto.github.io")
 origins = [allowed_origin, "http://127.0.0.1:5500", "http://localhost:5500"]
 CORS(app, resources={r"/api/*": {"origins": origins}})
 
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+MODEL = os.getenv("OPENROUTER_MODEL", "openrouter/free")
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
 # Lightweight per-instance abuse guard. A production service should use a shared rate limiter.
 _recent_requests = defaultdict(deque)
 RATE_LIMIT = 12
@@ -142,15 +142,15 @@ def home():
 
 @app.get("/health")
 def health():
-    return jsonify({"ok": True, "model": MODEL, "api_key_configured": bool(GEMINI_API_KEY)})
+    return jsonify({"ok": True, "model": MODEL, "api_key_configured": bool(OPENROUTER_API_KEY)})
 
 
 @app.post("/api/analyze")
 def analyze():
     if rate_limited(request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()):
         return jsonify({"error": "Too many requests. Wait one minute and try again."}), 429
-    if not GEMINI_API_KEY:
-        return jsonify({"error": "Gemini API key is not configured. Add GEMINI_API_KEY in the Render environment settings."}), 503
+    if not OPENROUTER_API_KEY:
+        return jsonify({"error": "Gemini API key is not configured. Add OPENROUTER_API_KEY in the Render environment settings."}), 503
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "Send a JSON request body."}), 400
@@ -171,9 +171,26 @@ Transaction and policy context:
 {json.dumps({"transaction": details, "deterministic_policy": policy}, ensure_ascii=False)}
 """
     try:
-        client = genai.Client(api_key=GEMINI_API_KEY)
-        response = client.interactions.create(model=MODEL, input=prompt, store=False)
-        output = getattr(response, "output_text", "") or ""
+                response = requests.post(
+            "https://openrouter.ai/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": MODEL,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": prompt
+                    }
+                ],
+                "temperature": 0.2,
+            },
+            timeout=45,
+        )
+        response.raise_for_status()
+        output = response.json()["choices"][0]["message"]["content"]
         ai = extract_json(output)
         risk_level = str(ai.get("risk_level", "REVIEW")).upper()
         if risk_level not in {"LOW", "MEDIUM", "HIGH", "REVIEW"}:
