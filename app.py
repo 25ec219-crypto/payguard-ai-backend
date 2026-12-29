@@ -171,7 +171,7 @@ Transaction and policy context:
 {json.dumps({"transaction": details, "deterministic_policy": policy}, ensure_ascii=False)}
 """
     try:
-                response = requests.post(
+        response = requests.post(
             "https://openrouter.ai/api/v1/chat/completions",
             headers={
                 "Authorization": f"Bearer {OPENROUTER_API_KEY}",
