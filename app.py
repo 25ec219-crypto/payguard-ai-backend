@@ -5,7 +5,7 @@ import time
 from collections import defaultdict, deque
 from flask import Flask, jsonify, request
 from flask_cors import CORS
-from google import genai
+import requests
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
